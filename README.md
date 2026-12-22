@@ -10,12 +10,9 @@ switches.
 
 - macOS (Apple Silicon or Intel)
 - [Zig 0.17](https://ziglang.org/download/)
-- [otpz](https://github.com/EdmondFrank/otpz) checked out as a sibling directory
-  (`../otpz`), since `build.zig.zon` declares it as a path dependency:
 
-  ```sh
-  git clone https://github.com/EdmondFrank/otpz.git ../otpz
-  ```
+`zig build` fetches the [otpz](https://github.com/EdmondFrank/otpz) dependency
+automatically (declared by URL + hash in `build.zig.zon`).
 
 ## Build
 

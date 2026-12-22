@@ -6,7 +6,8 @@
     .license = "MIT",
     .dependencies = .{
         .otpz = .{
-            .path = "../otpz",
+            .url = "git+https://github.com/EdmondFrank/otpz#47427819f3b973820989f434cd6d04c0d65ddd4e",
+            .hash = "otpz-0.1.0-q4RZJHG0DgALHI50Qy7xX27ouiU2h8gYiYUeyUSFuhak",
         },
     },
     .paths = .{
