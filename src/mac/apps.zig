@@ -65,7 +65,7 @@ pub fn open(name: []const u8, forward: bool) OpenResult {
     defer pool.pop();
     if (find(name)) |a| {
         if (!forward) return .running;
-        _ = objc.msg(bool, a, "activateWithOptions:", .{@as(usize, 1)});
+        _ = objc.msg(bool, a, "activateWithOptions:", .{@as(usize, 3)});
         return .activated;
     }
     const ws = objc.msg(objc.Object, objc.class("NSWorkspace"), "sharedWorkspace", .{});
@@ -104,7 +104,8 @@ pub fn activate(name: []const u8) bool {
     const pool = objc.Pool.push();
     defer pool.pop();
     if (find(name)) |a| {
-        return objc.msg(bool, a, "activateWithOptions:", .{@as(usize, 1)});
+        // NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps
+        return objc.msg(bool, a, "activateWithOptions:", .{@as(usize, 3)});
     }
     return open(name, true) != .not_found;
 }

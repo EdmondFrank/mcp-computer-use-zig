@@ -40,8 +40,9 @@ Recording.
 
 ## Policy
 
-The server starts with input and whole-screen control off. Tool calls never
-turn policy on. Control it from the CLI:
+The server starts with input and whole-screen control off unless launched with
+`--allow-input` / `--allow-whole-screen` (the ExHub registration passes both).
+Tool calls never turn policy on. Control it from the CLI:
 
 ```sh
 mcp-computer-use ctl status
@@ -52,6 +53,15 @@ mcp-computer-use ctl resume
 ```
 
 ## Tools
+
+Defaults aimed at fewer tokens per step: `get_ui_tree` is compact (no
+indentation; pass `compact=false` for the older indented form) and caps at 200
+nodes unless `max_nodes` is raised; unlabeled elements fall back to their
+AXHelp / AXIdentifier text. `screenshot` returns the JPEG as inline image
+content plus `saved_to` and a pixel→point mapping (`auto_ocr=true` appends
+Vision OCR text while keeping the image). `scroll_to` scrolls an off-screen
+selector into view (`check_only=true` just checks); `focus` is an alias for
+`click` with a selector.
 
 15 tools:
 

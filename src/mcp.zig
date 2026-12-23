@@ -19,7 +19,7 @@ pub const instructions =
     \\You work inside one app in the background: the user's pointer and keyboard stay theirs. Look first:
     \\get_ui_tree gives exact elements with refs and makes that app the one you act in; act on refs (click,
     \\type_text, set_value). Use screenshot when the tree is not enough. Coordinates are screen points from
-    \\the top-left. If a call says computer-use is stopped, or input or the whole screen is off, tell the
+    \\the top-left. A call targets its app/pid argument, else the app you last read or acted in, else the frontmost app. If a call says computer-use is stopped, or input or the whole screen is off, tell the
     \\user once and carry on without it; do not retry in a loop, and permissions are the user's to give.
 ;
 

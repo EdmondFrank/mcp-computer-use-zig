@@ -32,12 +32,13 @@ pub const Refs = struct {
     }
 };
 
-const names = [_][]const u8{ "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize", "AXChildren", "AXEnabled", "AXFocused", "AXSelected" };
-const Attr = enum { role, subrole, title, description, value, position, size, children, enabled, focused, selected };
+const names = [_][]const u8{ "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXHelp", "AXIdentifier", "AXPosition", "AXSize", "AXChildren", "AXEnabled", "AXFocused", "AXSelected" };
+const Attr = enum { role, subrole, title, description, value, help, identifier, position, size, children, enabled, focused, selected };
 
 pub const Options = struct {
     max_nodes: usize = 400,
     menus: bool = false,
+    compact: bool = true,
 };
 
 const Walk = struct {
@@ -84,7 +85,7 @@ fn visit(walk: *Walk, el: cf.AXUIElementRef, depth: usize, level: usize) !void {
         const x = cf.CFArrayGetValueAtIndex(vals, @intCast(i));
         v[i] = if (x) |p| (if (cf.CFGetTypeID(p) == cf.AXValueGetTypeID() and cf.AXValueGetType(@ptrCast(p)) == 5) null else p) else null;
     }
-    var bufs: [5][256]u8 = undefined;
+    var bufs: [7][256]u8 = undefined;
     const at = struct {
         fn f(vs: *[names.len]?*anyopaque, a: Attr) ?*anyopaque {
             return vs[@backingInt(a)];
@@ -96,6 +97,8 @@ fn visit(walk: *Walk, el: cf.AXUIElementRef, depth: usize, level: usize) !void {
         .title = cf.text(&bufs[2], at(&v, .title)),
         .description = cf.text(&bufs[3], at(&v, .description)),
         .value = cf.text(&bufs[4], at(&v, .value)),
+        .help = cf.text(&bufs[5], at(&v, .help)),
+        .identifier = cf.text(&bufs[6], at(&v, .identifier)),
         .enabled = cf.boolean(at(&v, .enabled)) orelse true,
         .focused = cf.boolean(at(&v, .focused)) orelse false,
         .selected = cf.boolean(at(&v, .selected)) orelse false,
@@ -111,7 +114,7 @@ fn visit(walk: *Walk, el: cf.AXUIElementRef, depth: usize, level: usize) !void {
             return;
         }
         const ref = try walk.refs.add(el);
-        try tree.writeLine(walk.w, node, ref, depth);
+        try tree.writeLineMode(walk.w, node, ref, depth, walk.opts.compact);
         walk.shown += 1;
         child_depth += 1;
     }

@@ -168,6 +168,9 @@ const Job = struct {
     amount: ?i64 = null,
     whole_screen: bool = false,
     ocr: bool = false,
+    auto_ocr: bool = false,
+    compact: bool = true,
+    check_only: bool = false,
     clear: bool = false,
     text: ?[]const u8 = null,
     keys_s: ?[]const u8 = null,
@@ -187,6 +190,15 @@ const Job = struct {
             const v = std.json.parseFromSliceLeaky(std.json.Value, j.a, j.args_json, .{}) catch .null;
             j.args = tools.Args.of(v);
         }
+        if (j.args.obj) |obj| {
+            var it = obj.iterator();
+            while (it.next()) |kv| {
+                if (!knownArg(kv.key_ptr.*)) {
+                    j.fail("Unknown argument \"{s}\". Accepted: x, y, width, height, dx, dy, ref, pid, count, max_nodes, max_size, timeout, milliseconds, amount, whole_screen, ocr, auto_ocr, clear, compact, check_only, text, keys, value, name, app, button, selector, attribute, direction, output.", .{kv.key_ptr.*});
+                    return;
+                }
+            }
+        }
         const a = j.args;
         j.x = a.number("x");
         j.y = a.number("y");
@@ -204,6 +216,9 @@ const Job = struct {
         j.amount = a.int("amount");
         j.whole_screen = a.boolean("whole_screen") orelse false;
         j.ocr = a.boolean("ocr") orelse false;
+        j.auto_ocr = a.boolean("auto_ocr") orelse false;
+        j.compact = a.boolean("compact") orelse true;
+        j.check_only = a.boolean("check_only") orelse false;
         j.clear = a.boolean("clear") orelse false;
         j.text = a.string("text");
         j.keys_s = a.string("keys");
@@ -279,7 +294,19 @@ const Job = struct {
         return pid;
     }
 
-    fn fetchTree(j: *Job, app: ?[]const u8, pid_in: ?i64, max_nodes_in: ?i64, menus: bool) ?[]const u8 {
+    const known_args = [_][]const u8{
+        "x", "y", "width", "height", "dx", "dy", "ref", "pid", "count", "max_nodes", "max_size",
+        "timeout", "milliseconds", "amount", "whole_screen", "ocr", "auto_ocr", "clear", "compact",
+        "check_only", "text", "keys", "value", "name", "app", "button", "selector", "attribute",
+        "direction", "output",
+    };
+
+    fn knownArg(k: []const u8) bool {
+        for (known_args) |n| if (std.mem.eql(u8, n, k)) return true;
+        return false;
+    }
+
+    fn fetchTree(j: *Job, app: ?[]const u8, pid_in: ?i64, max_nodes_in: ?i64, menus: bool, compact: bool) ?[]const u8 {
         const saved_app = j.app;
         const saved_pid = j.pid;
         defer {
@@ -289,9 +316,9 @@ const Job = struct {
         j.app = app;
         j.pid = pid_in;
         const pid = j.targetPid() orelse return null;
-        const max: usize = @intCast(std.math.clamp(max_nodes_in orelse 400, 1, 2000));
+        const max: usize = @intCast(std.math.clamp(max_nodes_in orelse 200, 1, 2000));
         var tmp: std.Io.Writer.Allocating = .init(j.a);
-        ax.writeTree(&j.session.refs, &tmp.writer, pid, .{ .max_nodes = max, .menus = menus }) catch {
+        ax.writeTree(&j.session.refs, &tmp.writer, pid, .{ .max_nodes = max, .menus = menus, .compact = compact }) catch {
             j.fail("Could not read the accessibility tree.", .{});
             return null;
         };
@@ -306,7 +333,7 @@ const Job = struct {
     }
 
     fn resolveSelector(j: *Job, sel: []const u8) ?selectors.Element {
-        const text = j.fetchTree(j.app, j.pid, 1000, false) orelse return null;
+        const text = j.fetchTree(j.app, j.pid, 1000, false, true) orelse return null;
         const found = selectors.find(j.a, text, sel) catch {
             j.fail("selector could not be parsed: {s}", .{sel});
             return null;
@@ -322,7 +349,7 @@ const Job = struct {
 
     fn getUiTree(j: *Job) !void {
         if (!cf.trusted(false)) return j.fail("{s}", .{no_access});
-        const text = j.fetchTree(j.app, j.pid, j.max_nodes, false) orelse return;
+        const text = j.fetchTree(j.app, j.pid, j.max_nodes, false, j.compact) orelse return;
         if (j.selector) |sel| {
             if (sel.len > 0) {
                 const found = try selectors.find(j.a, text, sel);
@@ -572,7 +599,10 @@ const Job = struct {
         const before = hit.position(pid, p[0], p[1]);
         input.scroll(t, p[0], p[1], dx, dy);
         if (!before.known()) return j.sent(t, "a scroll to", p);
-        _ = usleep(200_000);
+        _ = usleep(80_000);
+        if (hit.position(pid, p[0], p[1]).moved(before))
+            return w.print("Scrolled {d} down, {d} right at {d:.0},{d:.0}.", .{ dy, dx, p[0], p[1] });
+        _ = usleep(120_000);
         if (hit.position(pid, p[0], p[1]).moved(before))
             return w.print("Scrolled {d} down, {d} right at {d:.0},{d:.0}.", .{ dy, dx, p[0], p[1] });
         if (before.atEnd(dx, dy)) return w.print("Nothing moved: it's already at the end that way.", .{});
@@ -666,11 +696,74 @@ const Job = struct {
         if (!ok and !j.failed) j.fail("could not click [{d}]", .{r});
     }
 
+    const Spot = struct {
+        frame: [4]f64,
+        box: [4]f64,
+        target: input.Target,
+        visible: bool,
+    };
+
+    /// Frame of `r`, the visible box of the screen or its app window, and
+    /// whether the two intersect.
+    fn spot(j: *Job, r: i64) ?Spot {
+        const axel = j.element(r) orelse return null;
+        const f = ax.frame(axel) orelse {
+            j.fail("[{d}] has no frame: it may be off-screen or not laid out.", .{r});
+            return null;
+        };
+        const t = j.events(ax.pidOf(axel)) orelse return null;
+        const box: [4]f64 = if (t == .hid) blk: {
+            const s = capture.screen();
+            break :blk .{ s.origin.x, s.origin.y, s.size.width, s.size.height };
+        } else blk: {
+            const w = windows.main(t.app.pid) orelse {
+                j.fail("That app has no window to act in.", .{});
+                return null;
+            };
+            break :blk windows.box(w);
+        };
+        return .{ .frame = f, .box = box, .target = t, .visible = target.visiblePoint(f, box) != null };
+    }
+
     fn scrollTo(j: *Job) !void {
         const sel = j.selector orelse return j.fail("scroll_to needs selector", .{});
-        const el = j.resolveSelector(sel) orelse return;
+        const first = j.resolveSelector(sel) orelse return;
         var desc_buf: [64]u8 = undefined;
-        try j.out.writer.print("element is visible in the current tree: {s}", .{selectors.describe(&el, &desc_buf)});
+        const desc = selectors.describe(&first, &desc_buf);
+        const sp = j.spot(first.ref) orelse return;
+        if (j.check_only or sp.visible) {
+            if (!sp.visible) return j.fail("element is off-screen: {s}", .{desc});
+            return j.out.writer.print("element is visible in the current tree: {s}", .{desc});
+        }
+        if (sp.target == .hid) return j.fail("element is off-screen and whole_screen is on: there is nothing to scroll.", .{});
+        const cx = sp.frame[0] + sp.frame[2] / 2;
+        const cy = sp.frame[1] + sp.frame[3] / 2;
+        const wx0 = sp.box[0];
+        const wy0 = sp.box[1];
+        const wx1 = sp.box[0] + sp.box[2];
+        const wy1 = sp.box[1] + sp.box[3];
+        const dist_x: f64 = if (cx < wx0) wx0 - cx else if (cx > wx1) cx - wx1 else 0;
+        const dist_y: f64 = if (cy < wy0) wy0 - cy else if (cy > wy1) cy - wy1 else 0;
+        const auto_amount: i64 = @intFromFloat(std.math.clamp(@max(dist_x, dist_y) / 40.0, 1, 20));
+        const lines: f64 = @floatFromInt(j.amount orelse auto_amount);
+        const dx: f64 = if (cx < wx0) -lines else if (cx > wx1) lines else 0;
+        const dy: f64 = if (cy < wy0) -lines else if (cy > wy1) lines else 0;
+        if (dx == 0 and dy == 0) return j.fail("element is off-screen but neither above, below, left nor right of the window: check with get_ui_tree.", .{});
+        const p = target.visiblePoint(sp.box, sp.box) orelse return j.fail("That app has no window to act in.", .{});
+        const aimed = j.aim(sp.target, p[0], p[1]) orelse return;
+        try j.scrollAt(aimed, p, dx, dy);
+        if (j.failed) return;
+        _ = usleep(150_000);
+        const second = j.resolveSelector(sel) orelse return;
+        var desc2_buf: [64]u8 = undefined;
+        const desc2 = selectors.describe(&second, &desc2_buf);
+        const sp2 = j.spot(second.ref) orelse return;
+        j.out.clearRetainingCapacity();
+        if (sp2.visible) {
+            try j.out.writer.print("scrolled into view: {s}", .{desc2});
+        } else {
+            try j.out.writer.print("scrolled toward {s}, still off-screen: call scroll_to again with a larger amount.", .{desc2});
+        }
     }
 
     fn getAttribute(j: *Job) !void {
@@ -691,16 +784,21 @@ const Job = struct {
         if (sel != null and sel.?.len > 0) {
             const timeout_ms: i64 = if (j.timeout != null and j.timeout.? > 0) j.timeout.? else 10_000;
             const deadline = @import("policy.zig").nowMs() + @as(f64, @floatFromInt(timeout_ms));
+            var poll_ms: i64 = 50;
             while (true) {
-                const text = j.fetchTree(j.app, j.pid, 1000, false) orelse return;
+                const text = j.fetchTree(j.app, j.pid, 1000, false, true) orelse return;
                 const found = try selectors.find(j.a, text, sel.?);
                 if (found.len > 0) {
                     var desc_buf: [64]u8 = undefined;
                     try j.out.writer.print("found {s}", .{selectors.describe(&found[0], &desc_buf)});
                     return;
                 }
-                if (@import("policy.zig").nowMs() >= deadline) return j.fail("timeout waiting for selector: {s}", .{sel.?});
-                std.Io.sleep(j.io, .fromMilliseconds(400), .awake) catch {};
+                const now = @import("policy.zig").nowMs();
+                if (now >= deadline) return j.fail("timeout waiting for selector: {s}", .{sel.?});
+                const left: i64 = @intFromFloat(deadline - now);
+                const nap: i64 = @min(poll_ms, @max(1, left));
+                std.Io.sleep(j.io, .fromMilliseconds(nap), .awake) catch {};
+                poll_ms = @min(poll_ms * 2, 400);
             }
         }
         if (j.milliseconds != null and j.milliseconds.? > 0) {
@@ -792,6 +890,13 @@ const Job = struct {
                 try j.out.writer.print("\nsaved_to: {s}", .{path});
             } else {
                 try j.out.writer.print("\nsaved_to: {s}", .{path});
+                if (j.auto_ocr) {
+                    if (ocr.recognize(j.a, path)) |text| {
+                        if (text.len == 0) try j.out.writer.writeAll("\nOCR: (no text recognized)") else try j.out.writer.print("\nOCR:\n{s}", .{text});
+                    } else |e| {
+                        try j.out.writer.print("\nOCR failed: {s}", .{@errorName(e)});
+                    }
+                }
             }
         } else if (j.ocr) {
             return j.fail("screenshot captured but could not be saved to {s}", .{path});

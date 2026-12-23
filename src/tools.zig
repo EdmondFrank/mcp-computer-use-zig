@@ -22,7 +22,7 @@ pub const Tool = enum {
 
     pub fn kind(t: Tool) Kind {
         return switch (t) {
-            .list_apps, .get_ui_tree, .screenshot, .scroll_to, .get_attribute, .wait => .observe,
+            .list_apps, .get_ui_tree, .screenshot, .get_attribute, .wait => .observe,
             else => .act,
         };
     }
@@ -34,8 +34,8 @@ pub const Tool = enum {
     pub fn description(t: Tool) []const u8 {
         return switch (t) {
             .list_apps => "List running macOS apps with windows (name, bundle id, pid, frontmost).",
-            .get_ui_tree => "Read the app's accessibility tree: one line per element with refs [12] (valid until the next get_ui_tree). selector filters returned lines locally.",
-            .screenshot => "Capture an app window as JPEG (occlusion-proof). Saves to output or a temp path and returns saved_to + pixel→point mapping. selector captures that element's region; ocr=true returns local Vision OCR text instead of an image.",
+            .get_ui_tree => "Read the app's accessibility tree: one line per element with refs [12] (valid until the next get_ui_tree). selector filters returned lines locally; compact=true (default) omits indentation to save tokens.",
+            .screenshot => "Capture an app window as JPEG (occlusion-proof) and return it as an image plus saved_to and a pixel→point mapping. selector captures that element's region; ocr=true returns local Vision OCR text instead of an image; auto_ocr=true adds OCR text alongside the image.",
             .click => "Click in the app: target selector (resolved locally), ref (from get_ui_tree), or x,y. count=2 double-clicks. Verify with get_ui_tree or screenshot; coordinate clicks need the app frontmost.",
             .type_text => "Type text: into the focused element, or the element selected by ref/selector. clear=true selects all (cmd+a) and replaces existing text.",
             .press_key => "Press a key combo, e.g. cmd+s, shift+tab, enter, escape. \"cmd\" and \"Command\" are equivalent.",
@@ -43,8 +43,8 @@ pub const Tool = enum {
             .move_mouse => "Move/hover the mouse: target selector (element center) or x,y. The user's pointer stays put unless whole_screen.",
             .set_value => "Set an element's value via accessibility (e.g. a text field's text), exact and without typing. Requires a ref from get_ui_tree.",
             .open_app => "Open an app by name (behind other windows by default). whole_screen=true (when allowed) brings it forward.",
-            .focus => "Focus an element: resolve selector to a ref, then click it. Verify with get_ui_tree.",
-            .scroll_to => "Check whether selector is visible in the current tree (on-screen only). Errors if not found; use scroll to bring off-screen items into view.",
+            .focus => "Focus an element: alias for click with a selector. Verify with get_ui_tree.",
+            .scroll_to => "Bring a selector into view: reports whether it is visible in the app's window and, if not, scrolls toward it. check_only=true only checks.",
             .get_attribute => "Read an attribute of the first element matching selector: role, title, desc, value, text, ref, frame, position, x, y, width, height, disabled, focused, selected.",
             .wait => "Wait for a selector to appear (polls the tree, timeout default 10000 ms) or sleep milliseconds.",
             .activate => "Bring an app to the foreground (requires whole-screen permission). Use before coordinate clicks; open_app with whole_screen also activates.",
@@ -54,8 +54,8 @@ pub const Tool = enum {
     pub fn schema(t: Tool) []const u8 {
         return switch (t) {
             .list_apps => "{\"type\":\"object\",\"properties\":{}}",
-            .get_ui_tree => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Application name\"},\"pid\":{\"type\":\"integer\",\"description\":\"Process ID (alternative to app)\"},\"max_nodes\":{\"type\":\"integer\",\"description\":\"Max AX nodes to read\"},\"selector\":{\"type\":\"string\",\"description\":\"Filter returned lines locally with a selector\"}}}",
-            .screenshot => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Application name\"},\"pid\":{\"type\":\"integer\",\"description\":\"Process ID (alternative to app)\"},\"output\":{\"type\":\"string\",\"description\":\"File path to save the image (default: temp file)\"},\"ocr\":{\"type\":\"boolean\",\"description\":\"Run local macOS Vision OCR on the saved image; returns OCR text and saved_to path\"},\"selector\":{\"type\":\"string\",\"description\":\"selector resolved locally; captures that element's frame region\"},\"whole_screen\":{\"type\":\"boolean\",\"description\":\"Capture the display\"},\"x\":{\"type\":\"number\",\"description\":\"Region x (screen points)\"},\"y\":{\"type\":\"number\",\"description\":\"Region y (screen points)\"},\"width\":{\"type\":\"number\",\"description\":\"Region width (screen points)\"},\"height\":{\"type\":\"number\",\"description\":\"Region height (screen points)\"},\"max_size\":{\"type\":\"integer\",\"description\":\"Max image dimension in px\"}}}",
+            .get_ui_tree => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Application name\"},\"pid\":{\"type\":\"integer\",\"description\":\"Process ID (alternative to app)\"},\"max_nodes\":{\"type\":\"integer\",\"description\":\"Max AX nodes to read (default 200)\"},\"selector\":{\"type\":\"string\",\"description\":\"Filter returned lines locally with a selector\"},\"compact\":{\"type\":\"boolean\",\"description\":\"Omit indentation to save tokens (default true)\"}}}",
+            .screenshot => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\",\"description\":\"Application name\"},\"pid\":{\"type\":\"integer\",\"description\":\"Process ID (alternative to app)\"},\"output\":{\"type\":\"string\",\"description\":\"File path to save the image (default: temp file)\"},\"ocr\":{\"type\":\"boolean\",\"description\":\"Run local macOS Vision OCR on the saved image; returns OCR text and saved_to path\"},\"auto_ocr\":{\"type\":\"boolean\",\"description\":\"Also append local Vision OCR text while still returning the image\"},\"selector\":{\"type\":\"string\",\"description\":\"selector resolved locally; captures that element's frame region\"},\"whole_screen\":{\"type\":\"boolean\",\"description\":\"Capture the display\"},\"x\":{\"type\":\"number\",\"description\":\"Region x (screen points)\"},\"y\":{\"type\":\"number\",\"description\":\"Region y (screen points)\"},\"width\":{\"type\":\"number\",\"description\":\"Region width (screen points)\"},\"height\":{\"type\":\"number\",\"description\":\"Region height (screen points)\"},\"max_size\":{\"type\":\"integer\",\"description\":\"Max image dimension in px\"}}}",
             .click => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"},\"ref\":{\"type\":\"integer\",\"description\":\"Element ref from get_ui_tree\"},\"selector\":{\"type\":\"string\",\"description\":\"selector resolved locally, e.g. button[title=\\\"Send\\\"]\"},\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"},\"button\":{\"type\":\"string\",\"enum\":[\"left\",\"right\"]},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":3},\"whole_screen\":{\"type\":\"boolean\"}}}",
             .type_text => "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"},\"ref\":{\"type\":\"integer\"},\"selector\":{\"type\":\"string\"},\"clear\":{\"type\":\"boolean\"},\"whole_screen\":{\"type\":\"boolean\"}},\"required\":[\"text\"]}",
             .press_key => "{\"type\":\"object\",\"properties\":{\"keys\":{\"type\":\"string\",\"description\":\"Key combination, e.g. cmd+s\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"},\"whole_screen\":{\"type\":\"boolean\"}},\"required\":[\"keys\"]}",
@@ -64,7 +64,7 @@ pub const Tool = enum {
             .set_value => "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"integer\"},\"value\":{\"type\":\"string\"}},\"required\":[\"ref\",\"value\"]}",
             .open_app => "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"whole_screen\":{\"type\":\"boolean\"}},\"required\":[\"name\"]}",
             .focus => "{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"}},\"required\":[\"selector\"]}",
-            .scroll_to => "{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"}},\"required\":[\"selector\"]}",
+            .scroll_to => "{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"},\"amount\":{\"type\":\"integer\",\"description\":\"Scroll lines when bringing it into view (default: computed from the distance)\"},\"check_only\":{\"type\":\"boolean\",\"description\":\"Only report whether it is visible; do not scroll\"}},\"required\":[\"selector\"]}",
             .get_attribute => "{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"},\"attribute\":{\"type\":\"string\"},\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"}},\"required\":[\"selector\",\"attribute\"]}",
             .wait => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"},\"selector\":{\"type\":\"string\"},\"timeout\":{\"type\":\"integer\"},\"milliseconds\":{\"type\":\"integer\"}}}",
             .activate => "{\"type\":\"object\",\"properties\":{\"app\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\"}}}",
