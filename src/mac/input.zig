@@ -108,7 +108,9 @@ pub fn click(t: Target, x: f64, y: f64, button: Button, count: u32) void {
     const k = pressKinds(button);
     const at: cf.CGPoint = .{ .x = x, .y = y };
     const ready = prepare(t, x, y);
-    for (1..@min(count, 3) + 1) |n| {
+    // `@min(count, 3)` narrows to u2; widen before +1 so count>=3 doesn't overflow.
+    const clicks: u32 = @min(count, 3);
+    for (1..clicks + 1) |n| {
         const state: i64 = @intCast(n);
         const down = CGEventCreateMouseEvent(null, k.down, at, k.number);
         if (ready == .hid) if (down) |d| CGEventSetIntegerValueField(d, field_click_state, state);

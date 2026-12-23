@@ -53,7 +53,10 @@ pub fn shown(n: Node) bool {
 }
 
 pub fn writeLine(w: *std.Io.Writer, n: Node, ref: u32, depth: usize) !void {
-    try w.splatByteAll(' ', @min(depth, 40) * 2);
+    // `@min(depth, 40)` narrows to u6 (Zig 0.17 bounds the result by the
+    // comptime operand), so widen back to usize before multiplying.
+    const indent: usize = @min(depth, 40);
+    try w.splatByteAll(' ', indent * 2);
     try w.print("[{d}] {s}", .{ ref, bare(n.role) });
     if (n.subrole.len > 0 and !std.mem.eql(u8, bare(n.subrole), bare(n.role))) try w.print("/{s}", .{bare(n.subrole)});
     if (n.title.len > 0) try quoted(w, " ", n.title, 120);
